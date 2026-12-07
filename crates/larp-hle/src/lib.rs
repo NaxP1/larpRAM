@@ -12,13 +12,18 @@
 //! then the host if [`HostPolicy`] allows that DLL, then `Missing`.
 
 pub mod benchfly;
+pub mod graphnodes;
 mod host;
 pub mod hookguard;
+mod joinwake;
 pub mod modules;
 pub mod mouselook;
 pub mod vehicle;
 mod registry;
 pub mod rainrange;
+/// `LARP_RANGE_LOCK=report|1`: the range allocator's slot resize under its
+/// own lock (a hang the title's watchdog ends).
+pub mod rangelock;
 pub mod recguard;
 pub mod recset;
 pub mod runtime;

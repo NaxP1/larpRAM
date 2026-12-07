@@ -208,11 +208,12 @@ impl Look {
     }
 }
 
-const BACKGROUND: [u8; 3] = [16, 18, 24];
-const BORDER: [u8; 3] = [58, 74, 102];
-const TITLE_BAND: [u8; 3] = [26, 32, 46];
-const SELECTED_BAND: [u8; 3] = [36, 54, 86];
-const RULE: [u8; 3] = [46, 54, 70];
+// LarpRAM: a slightly violet theme (was 16,18,24 / 58,74,102 / 26,32,46 / 36,54,86 / 46,54,70).
+const BACKGROUND: [u8; 3] = [22, 15, 32];
+const BORDER: [u8; 3] = [78, 62, 110];
+const TITLE_BAND: [u8; 3] = [34, 24, 50];
+const SELECTED_BAND: [u8; 3] = [56, 40, 90];
+const RULE: [u8; 3] = [56, 46, 76];
 const MARK: [u8; 3] = [238, 241, 246];
 
 fn tone(tone: Tone) -> [u8; 3] {

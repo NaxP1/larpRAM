@@ -393,7 +393,7 @@ mod sampler {
                 rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
             }
             // GIMZZY: the build, last in the panel.
-            rows.push(line("GIMZZY", "v2.0.0", Tone::Dim));
+            rows.push(line("LarpRAM", "v1.1", Tone::Dim));
             Panel { columns: COLUMNS, rows }
         }
     }

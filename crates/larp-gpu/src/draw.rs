@@ -2189,6 +2189,9 @@ impl State {
             }
             t => t,
         };
+        if !crate::computegate::helper_takes(list) {
+            return;
+        }
         // SAFETY: an open list.
         unsafe {
             list.list
@@ -2498,6 +2501,10 @@ impl State {
             crate::gbuffer::targets_bound(&gbuffer.0, &gbuffer.1);
         }
         self.targets_key = self.targets.iter().fold(self.depth as u64, |key, &t| key.rotate_left(17) ^ t as u64) << 2 | 2;
+        if !crate::computegate::helper_takes(list) {
+            self.scratch.rtvs = rtvs;
+            return;
+        }
         // SAFETY: an open list; the views were just made.
         unsafe {
             list.list.OMSetRenderTargets(
@@ -2604,6 +2611,7 @@ impl State {
     pub(crate) fn replay(&mut self, list: &HostList) {
         crate::cardzones::own(list, crate::cardzones::START);
         self.part += 1;
+        list.gate.set_part(self.part as u32);
         for block in &mut self.upload_blocks {
             block.copy = None;
         }
@@ -2642,6 +2650,33 @@ impl State {
         self.host_heaps = [0; 2];
         self.input_vertex = None;
         self.input_index = None;
+        // `LARP_COMPUTE_LIST_GATE` (`crate::computegate`): a compute-type
+        // list takes no render targets and no fixed-function state. Under
+        // the gate nothing below is recorded (the title's shadow is kept;
+        // the next dispatch binds heaps, root signature and pipeline);
+        // otherwise classified and recorded as before. (The unbind below on
+        // a continuation part of a compute list was C1's close failure.)
+        if crate::computegate::watching() {
+            use crate::computegate::Class;
+            let state = self.topology_set
+                || !self.viewports.is_empty()
+                || !self.scissors.is_empty()
+                || self.blend.is_some()
+                || self.stencil.is_some()
+                || self.depth_bounds.is_some();
+            let targets = list.takes(Class::ReplayTargets);
+            let rest = !state || list.takes(Class::ReplayState);
+            if !(targets && rest) {
+                return;
+            }
+            crate::computegate::replaying(|| self.set_again_recorded(list));
+            return;
+        }
+        self.set_again_recorded(list);
+    }
+
+    /// [`Self::set_again`]'s fixed-function state, recorded.
+    fn set_again_recorded(&mut self, list: &HostList) {
         if self.topology_set {
             self.set_topology(list, self.topology);
         }
@@ -3039,6 +3074,11 @@ impl State {
             unsafe { l.SetDescriptorHeaps(&heaps) };
             self.host_heaps = self.heaps;
             self.host_roots = [0; 2];
+        }
+        // `LARP_COMPUTE_LIST_GATE`: a graphics bind follows a draw, which a
+        // compute-type list under the gate continued on a direct part.
+        if !compute && !list.takes(crate::computegate::Class::GraphicsBind) {
+            return false;
         }
         let root = p.root.as_raw() as usize;
         if self.host_roots[usize::from(compute)] != root {
@@ -7252,21 +7292,33 @@ impl CastUse {
 
 /// Fixed-function state, straight onto the host list.
 pub(crate) fn viewports(list: &HostList, viewports: &[D3D12_VIEWPORT]) {
+    if !crate::computegate::helper_takes(list) {
+        return;
+    }
     // SAFETY: an open list.
     unsafe { list.list.RSSetViewports(viewports) };
 }
 
 pub(crate) fn scissors(list: &HostList, rects: &[RECT]) {
+    if !crate::computegate::helper_takes(list) {
+        return;
+    }
     // SAFETY: an open list.
     unsafe { list.list.RSSetScissorRects(rects) };
 }
 
 pub(crate) fn blend_factor(list: &HostList, factor: Option<&[f32; 4]>) {
+    if !crate::computegate::helper_takes(list) {
+        return;
+    }
     // SAFETY: an open list.
     unsafe { list.list.OMSetBlendFactor(factor) };
 }
 
 pub(crate) fn stencil_ref(list: &HostList, reference: u32) {
+    if !crate::computegate::helper_takes(list) {
+        return;
+    }
     #[cfg(feature = "diagnostics")]
     crate::capture::op(std::ptr::from_ref(list) as usize, || format!("STENCIL REF {reference:#x}"));
     // SAFETY: an open list.
@@ -7274,6 +7326,9 @@ pub(crate) fn stencil_ref(list: &HostList, reference: u32) {
 }
 
 pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
+    if !crate::computegate::helper_takes(list) {
+        return;
+    }
     #[cfg(feature = "diagnostics")]
     crate::capture::op(std::ptr::from_ref(list) as usize, || {
         format!("DEPTH BOUNDS {min}..{max}")

@@ -63,6 +63,13 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("RECORD_SIDE", "1"),
     ("RECORD_SIDE_PARTS", "reserve"),
     ("RECORD_SIDE_POOLS", "wide"),
+    // Added 7 Dec after the four-lap flight N5 (and A1, LV1, DP1): fewer
+    // frame-to-frame jumps and a lower worst 1 % on warm laps than F17.
+    ("ALIAS_SHARE", "1"),
+    ("VIEW_PADDING", "1"),
+    ("RANGE_LOCK", "1"),
+    ("RANGE_PATCH", "1"),
+    ("JOIN_WAKE", "1"),
 ];
 
 /// Names whose parser takes `0` or `off` as off with a warning ("none of

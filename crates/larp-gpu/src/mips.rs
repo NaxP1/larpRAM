@@ -1363,14 +1363,22 @@ fn detile(
     for slice in slices {
         // (The title's slice in the layout as it is; the one slice of a
         // relocated one.)
-        let (r, in_layout) = if whole { (layout.clone(), slice) } else { (relocated(layout, slice, offset, len, &pieces, shift), 0) };
+        // Whole reads already use the full layout. Borrow it instead of
+        // cloning its mip metadata once per array/cube slice.
+        let relocated_layout;
+        let (r, in_layout) = if whole {
+            (layout, slice)
+        } else {
+            relocated_layout = relocated(layout, slice, offset, len, &pieces, shift);
+            (&relocated_layout, 0)
+        };
         let these: Vec<&(u32, u32, u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u32, u64)> =
             parts.iter().filter(|p| p.1 == slice).collect();
         let detile_parts: Vec<crate::texture::Part> = these
             .iter()
             .map(|&&(mip, _, _, footprint, rows, _)| crate::texture::Part { mip: mip - shift, slice: in_layout, footprint, rows })
             .collect();
-        if !crate::texture::detile_into(&r, bytes, data, &detile_parts) {
+        if !crate::texture::detile_into(r, bytes, data, &detile_parts) {
             add(NOT_DETILED, 1);
             continue;
         }
@@ -1743,6 +1751,16 @@ impl Store {
             return;
         }
         self.looked = frame;
+        // GIMZZY: a cap on what is kept (LARP_KEPT_MIPS_MB, default 1024), so streamed-out mips
+        // do not hoard VRAM until the card overflows and its heaps fragment.
+        static KEPT_MIPS_CAP: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
+            std::env::var("LARP_KEPT_MIPS_MB").ok().and_then(|v| v.trim().parse::<u64>().ok()).unwrap_or(1024) << 20
+        });
+        while self.kept_bytes > *KEPT_MIPS_CAP {
+            if self.drop_oldest(frame).is_none() {
+                break;
+            }
+        }
         let Some(f) = crate::cardmem::figures() else {
             premise(KEPT_NO_BUDGET, || "the system reports no budget for the card's memory: nothing is kept".into());
             while let Some(bytes) = self.drop_oldest(frame) {

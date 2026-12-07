@@ -230,3 +230,14 @@ extern "C" void larp_d3d12ma_blocks(Heaps* heaps, UINT64* count, UINT64* bytes) 
         *bytes += s.BlockBytes;
     }
 }
+
+// `LARP_TEX_SPARES` (`larp_gpu::texheap::spares`; the allocator's patch in D3D12MemAlloc.cpp,
+// `larp_spares`): while the card's use is over its target nothing is kept, and the spares the pools
+// hold now are given back (live) or forgotten (report).
+extern "C" void larp_d3d12ma_spares_pressure_flag(UINT32 on);
+extern "C" void larp_d3d12ma_spares_pressure(Heaps* heaps, BOOL over) {
+    larp_d3d12ma_spares_pressure_flag(over ? 1 : 0);
+    if (over)
+        for (D3D12MA::Pool* pool : heaps->pools)
+            pool->LarpTrimSpares();
+}

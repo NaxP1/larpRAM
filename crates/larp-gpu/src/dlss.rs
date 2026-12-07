@@ -1449,6 +1449,11 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
     let planes: [f32; 2] = [read(desc, 0x19C), read(desc, 0x1A0)];
     let fov: f32 = read(desc, 0x1A4);
     let depth_inverted = ctx.flags & FFX_DEPTH_INVERTED != 0;
+    // `LARP_COMPUTE_LIST_GATE` (`crate::computegate`): the evaluate draws and
+    // sets graphics state; a compute-type list continues on a direct part.
+    if !crate::list::go_direct(title_list, crate::computegate::Class::ForeignEvaluate) {
+        return FFX_ERROR;
+    }
     crate::list::with_state(title_list, |list, state| {
         ran = true;
         let found = (input(list, color), input(list, depth), input(list, vectors), output(list, out));

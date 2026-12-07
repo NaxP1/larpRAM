@@ -1122,6 +1122,19 @@ fn compute_layout(layout: u32) -> bool {
     .any(|l| l.0 as u32 == layout)
 }
 
+/// `LARP_COMPUTE_WAITS` (`crate::computegate`): whether every subresource
+/// of `texture` is in a layout a compute list may name, so that a copy out
+/// of it, bracketed or not ([`bracket`]), may be recorded on one.
+pub(crate) fn compute_layouts(texture: &crate::resource::HostTexture) -> bool {
+    texture.layouts().iter().all(|&(_, layout)| compute_layout(layout))
+}
+
+/// `LARP_COMPUTE_WAITS`: whether every barrier of `barriers` is from and to
+/// layouts a compute list may name.
+pub(crate) fn compute_barriers(barriers: &[Texture]) -> bool {
+    barriers.iter().all(|t| t.layout.iter().all(|&l| compute_layout(l)))
+}
+
 /// [`record`] as it is given.
 fn record_plain(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Texture]) {
     let mut groups = [D3D12_BARRIER_GROUP::default(), D3D12_BARRIER_GROUP::default()];
@@ -1162,6 +1175,26 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
     }
     READ.with_borrow_mut(|read| {
         self::read(count, groups, read);
+        // `LARP_COMPUTE_LIST_GATE` (`crate::computegate`): a depth plane's
+        // twin drawn into the plane ([`HostList::twin_out`]) is a draw; a
+        // compute-type list under the gate takes none. Nothing is recorded
+        // here and the caller continues the title list on a direct part and
+        // calls again (`crate::list` `go_direct`); without a direct part the
+        // copies are made and the plane pass is left out (counted).
+        let mut plane = true;
+        if crate::computegate::watching()
+            && read.twins.iter().any(|t| !t.0 && t.2.plane.is_some())
+            && !list.takes(crate::computegate::Class::PlanePass)
+        {
+            if crate::computegate::ask_direct() {
+                read.textures.clear();
+                read.copies.clear();
+                read.twins.clear();
+                return false;
+            }
+            crate::computegate::not_continued();
+            plane = false;
+        }
         crate::poolheap::listed(list.id());
         read.widen();
         read.host_access();
@@ -1186,7 +1219,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
             list.stated(&read.copies[at], texture.sub, texture.layout[1], says);
         }
         for (_, at, twin, sub) in read.twins.iter().filter(|t| !t.0) {
-            list.twin_out(&read.copies[*at], twin, *sub);
+            list.twin_out(&read.copies[*at], twin, *sub, plane);
         }
         if !(read.kept.is_empty() && read.textures.is_empty()) {
             #[cfg(feature = "diagnostics")]

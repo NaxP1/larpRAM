@@ -1,3 +1,18 @@
+LarpRAM 1.1 - CHANGES (2026-12-07)
+- cnf-extras update (7 Dec, later package) merged: VIEW_PADDING, ALIAS_SHARE, JOIN_WAKE,
+  RANGE_LOCK, RANGE_PATCH on by default (the two RANGE switches check the game's code and
+  stay off when it differs). FEED_MERGE in but off (GIMZZY's copy batching runs instead);
+  ROWS_KEEP not taken (GIMZZY 2.0's row_prefix does the same).
+- From GIMZZY V3: ownerless view-entry cap (LARP_OWNERLESS_VIEWS), deferred staged-slot
+  release, kept-mips cap 1 GiB (LARP_KEPT_MIPS_MB), FTZ/DAZ on title threads
+  (LARP_DENORMALS=keep), no forced settle every 5 s, PLACED_RAW twins diagnostics-only,
+  cached twin footprints, plane-pass bindings hoisted, new swap chain for a destroyed window,
+  restore before borderless, memory line once a minute, memory orphans opt-in
+  (LARP_MEMORY_ORPHANS=1), water tile-list fix (by_hash code + replacement 1aa247ed3653b616).
+- Not taken from V3: its removal of GIMZZY 2.0 features, the DLC unlock, the draw scratch
+  change (2.0 already caps idle tables), Memory Saver (needs StarRock's module).
+- HUD: violet panel colours; F9 panel row "LarpRAM v1.1".
+
 LarpRAM - CHANGES (2026-12-06)
 Modified version of GIMZZY larp 2.0.0 (below). GPL-3.0-or-later.
 

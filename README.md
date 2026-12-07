@@ -1,6 +1,6 @@
 # LarpRAM
 
-**LarpRAM** is a modified build of **larp – GIMZZY build 2.0**, with the RAM and stutter fixes of
+**LarpRAM** (v1.1) is a modified build of **larp – GIMZZY build 2.0**, with the RAM and stutter fixes of
 **cnf-extras** (7 Dec 2026) merged in. larp itself is a modified version of
 [VIctory](https://github.com/Marvisak/VIctory), a compatibility layer that runs an Xbox Series title
 natively on Windows from files the user supplies.
@@ -31,7 +31,26 @@ not wired in: audio lead/priority, console instruction patches, heap-table cache
 held parts, list reuse, readback landing, BC7 dictionary fix, save recovery, driver shader-cache trim,
 present planes. The reasons are written above `DEFAULTS` in `apps/larp/src/defaults.rs`.
 
-Measured on one PC (RTX 5070 Ti Laptop, 32 GB, Intel hybrid CPU), Gimzzy 2.0 vs LarpRAM, same area:
+### New in v1.1
+
+- **cnf-extras update (7 Dec, later package):** `VIEW_PADDING`, `ALIAS_SHARE` and `JOIN_WAKE` on by
+  default; `RANGE_LOCK` and `RANGE_PATCH` on but they check the game's code first and stay off when it is
+  not the code they expect. `FEED_MERGE` is in but not on (GIMZZY's copy batching already covers it);
+  `ROWS_KEEP` is left out (GIMZZY 2.0 already keeps those rows).
+- **From GIMZZY V3:** a cap on table entries of views no resource releases (`LARP_OWNERLESS_VIEWS`), staged
+  view slots given back only once the GPU is done with them (black flickering textures), kept mip copies
+  capped at 1 GiB of VRAM (`LARP_KEPT_MIPS_MB`), console float mode on the game's threads
+  (`LARP_DENORMALS=keep` turns it off), no forced settle every 5 s, a set that grew for the whole run kept to
+  diagnostics builds, the water tile-list fix (black blocks in water reflections), a new swap chain when the
+  game destroys its window, and a `memory:` log line once a minute. Unmeasured parts stay off
+  (`LARP_MEMORY_ORPHANS=1`).
+- Violet HUD panels; the F9 panel reads `LarpRAM v1.1`.
+
+Measured on the same PC, v1.0 (56 min) vs v1.1 (49 min): free RAM median 4.7 → 8.5 GB (lowest 2.5 →
+6.2 GB), LarpRAM's private memory median 25.1 → 22.7 GB, peak VRAM 10.6 → 9.8 GB, no freeze over 1 s in
+either.
+
+Measured on one PC (RTX 5070 Ti Laptop, 32 GB, Intel hybrid CPU), Gimzzy 2.0 vs LarpRAM v1.0, same area:
 private memory after loading about 27.7 GB → 21–23 GB, free RAM about 1 GB → 2.5–8 GB. Your numbers will
 differ.
 

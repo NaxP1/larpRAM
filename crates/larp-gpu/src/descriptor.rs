@@ -14,6 +14,9 @@ pub(crate) mod bound;
 pub(crate) mod host;
 mod setnames;
 pub(crate) mod stage;
+/// `LARP_VIEW_PADDING=report|verify|1`: placed views' padding words zeroed
+/// before their shape is named ([`shape_of`]).
+mod viewpad;
 
 /// Offline translation as on a host whose view heap ends in the null slot
 /// `null_slot`: the translator gets the two clamps the game sets from its
@@ -511,6 +514,12 @@ struct Views {
     /// How many shapes of views of placed memory there are
     /// ([`SHAPE_PAGES`]; the number of each: [`SHAPE_INDEX`]).
     shapes: usize,
+    /// Entries of views that no resource releases (constant buffer views
+    /// and views of placed memory that did not fit a record), oldest first,
+    /// with the generation each was made at: past [`ownerless_cap`] the
+    /// oldest is freed, so they cannot grow for the whole run (Gimzzy V3,
+    /// Darner's fix).
+    ownerless: std::collections::VecDeque<(u32, u32)>,
     /// (`LARP_CAP_GUARD`, [`bound`]) The entries of placed views (made once
     /// the shapes are full) in the order made, with their generation: what
     /// the bound looks at for idle ones; how many of them stand; of each
@@ -549,12 +558,27 @@ struct Views {
     pinned: Option<std::collections::HashMap<u64, View>>,
 }
 
+/// How many table entries of views without a resource are kept
+/// ([`Views::ownerless`]). Kept for the run they grow by some 15,000 a
+/// second once the placed-view shapes are full (8.7 GB of table after
+/// 45 minutes, and the index besides); a descriptor names the view it was
+/// written with for a frame or a few, so the oldest of a million are long
+/// out of use. Darner's fix (Gimzzy V3). `LARP_OWNERLESS_VIEWS=<n>` keeps
+/// `n` (0: all).
+fn ownerless_cap() -> usize {
+    static CAP: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CAP.get_or_init(|| {
+        std::env::var("LARP_OWNERLESS_VIEWS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(1 << 20)
+    })
+}
+
 static VIEWS: std::sync::Mutex<Views> = std::sync::Mutex::new(Views {
     list: Vec::new(),
     index: std::collections::BTreeMap::new(),
     by_resource: std::collections::BTreeMap::new(),
     free: Vec::new(),
     shapes: 0,
+    ownerless: std::collections::VecDeque::new(),
     placed_queue: std::collections::VecDeque::new(),
     placed_live: 0,
     used: Vec::new(),
@@ -775,6 +799,9 @@ fn shape_number(shape: Shape, address: u64) -> Option<u32> {
             };
             if new {
                 bound::new_shape(&shape, address);
+                if viewpad::mode() != viewpad::Mode::Off {
+                    viewpad::new_shape(&shape, address);
+                }
             }
             n
         }
@@ -833,8 +860,21 @@ fn constant_of(i: u32, generation: u32) -> View {
     View::Constant(payload & ((1 << CONSTANT_ADDRESS_BITS) - 1), size)
 }
 
-/// A placed view's shape and its address.
+/// A placed view's shape and its address. With `LARP_VIEW_PADDING=1` the
+/// shape is of the words with their padding zeroed ([`viewpad`]); unset,
+/// the raw words as ever.
 fn shape_of(unordered: bool, resource: &[u32; 14], desc: &[u32; 16]) -> (Shape, u64) {
+    if viewpad::mode() == viewpad::Mode::On {
+        let (r, d) = viewpad::clean(unordered, resource, desc);
+        if r != *resource || d != *desc {
+            viewpad::cleaned_one();
+        }
+        return shape_of_words(unordered, &r, &d);
+    }
+    shape_of_words(unordered, resource, desc)
+}
+
+fn shape_of_words(unordered: bool, resource: &[u32; 14], desc: &[u32; 16]) -> (Shape, u64) {
     let mut rest = [0u32; 14];
     rest[..10].copy_from_slice(&desc[..10]);
     rest[10..].copy_from_slice(&desc[12..]);
@@ -908,6 +948,47 @@ impl Views {
     /// The record words of `view` as a table entry: its entry (a new or a
     /// freed one if the view is not there yet) and that entry's generation.
     fn entry(&mut self, view: View) -> [u32; 2] {
+        self.entry_kept(view, ownerless_cap())
+    }
+
+    /// [`entry`](Self::entry), keeping at most `cap` entries of views
+    /// without a resource (0: all). Views of placed memory are left to the
+    /// bound when `LARP_CAP_GUARD` is set (its entries are given again only
+    /// to placed views).
+    fn entry_kept(&mut self, view: View, cap: usize) -> [u32; 2] {
+        let ownerless = view.resources() == [0, 0]
+            && match view {
+                View::Constant(..) => true,
+                View::Placed(..) => bound::guard() == bound::Guard::Off,
+                _ => false,
+            };
+        let fresh = !self.index.contains_key(&view);
+        let words = self.entry_made(view);
+        if ownerless && fresh {
+            self.ownerless.push_back((words[0], words[1]));
+            while cap != 0 && self.ownerless.len() > cap {
+                let (i, generation) = self.ownerless.pop_front().expect("longer than cap");
+                self.free_ownerless(i, generation);
+            }
+        }
+        words
+    }
+
+    /// Frees entry `i` if it still holds the view it had at `generation`
+    /// (it may have been freed and made again for another view since).
+    fn free_ownerless(&mut self, i: u32, generation: u32) {
+        let Some((view, current)) = self.list.get(i as usize).cloned() else {
+            return;
+        };
+        if current != generation || self.index.get(&view) != Some(&i) {
+            return;
+        }
+        self.index.remove(&view);
+        self.list[i as usize].1 = ((generation + 1) & GENERATIONS).max(1);
+        self.free.push(i);
+    }
+
+    fn entry_made(&mut self, view: View) -> [u32; 2] {
         let guard = bound::guard();
         let placed = guard != bound::Guard::Off && matches!(view, View::Placed(..));
         let i = match self.index.get(&view) {
@@ -2045,3 +2126,63 @@ static FUNCTIONS: Table<24> = {
     f[10] = start as *const (); // 0x50 GPU
     Table(f)
 };
+
+#[cfg(test)]
+mod ownerless_tests {
+    use super::*;
+
+    fn empty() -> Views {
+        Views {
+            list: Vec::new(),
+            index: std::collections::BTreeMap::new(),
+            by_resource: std::collections::BTreeMap::new(),
+            free: Vec::new(),
+            shapes: 0,
+            ownerless: std::collections::VecDeque::new(),
+            placed_queue: std::collections::VecDeque::new(),
+            placed_live: 0,
+            used: Vec::new(),
+            placed_all: 0,
+            grave: std::collections::VecDeque::new(),
+            grave_base: 0,
+            grave_index: None,
+            placed_free: std::collections::VecDeque::new(),
+            made: Vec::new(),
+            placed_kept: 0,
+            pinned: None,
+        }
+    }
+
+    /// Entries of views no resource releases stay under their cap: the
+    /// oldest go stale, the newest still name their views, entries are
+    /// reused rather than added, and views of resources are never dropped.
+    #[test]
+    fn ownerless_entries_are_capped() {
+        let mut views = empty();
+        let placed = |n: u32| View::Placed(false, [n; 14], [n; 16]);
+        let named = |views: &Views, words: [u32; 2], view: &View| {
+            views.list.get(words[0] as usize).is_some_and(|(v, g)| *g == words[1] && v == view)
+        };
+        let words: Vec<[u32; 2]> = (0..10).map(|n| views.entry_kept(placed(n), 4)).collect();
+        assert_eq!(views.index.len(), 4, "four kept");
+        assert!(views.list.len() <= 5, "entries reused, not added: {}", views.list.len());
+        for n in 0..6 {
+            assert!(!named(&views, words[n], &placed(n as u32)), "entry {n} stale");
+        }
+        for n in 6..10 {
+            assert!(named(&views, words[n], &placed(n as u32)), "entry {n} kept");
+        }
+        assert_eq!(views.entry_kept(placed(9), 4), words[9]);
+        let shader = View::Shader(0x1234, None);
+        let kept = views.entry_kept(shader.clone(), 4);
+        for n in 10..40 {
+            views.entry_kept(placed(n), 4);
+        }
+        assert!(named(&views, kept, &shader));
+        assert!(views.list.len() <= 6);
+        for n in 40..60 {
+            views.entry_kept(placed(n), 0);
+        }
+        assert_eq!(views.index.len(), 1 + 4 + 20);
+    }
+}

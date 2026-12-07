@@ -249,7 +249,16 @@ pub(crate) fn behind(
     // copy reads it, where those do not hold that, and back.
     let mut to = Vec::new();
     let mut from = Vec::new();
+    // `LARP_COMPUTE_WAITS` (`crate::computegate`): behind a compute-type
+    // list the copies may go on a compute-type list too (no split onto the
+    // graphics queue) where every texture copied is in layouts a compute
+    // list may name and the alias pool's work is not with them.
+    let watch = crate::computegate::waits_watch() && last.compute_typed();
+    let mut layouts_legal = true;
     for copy in &sources {
+        if watch && !crate::barriers::compute_layouts(copy) {
+            layouts_legal = false;
+        }
         let (there, back) = crate::barriers::bracket(copy, crate::barriers::ACCESS_COPY_SOURCE);
         if !there.is_empty() {
             moved.push(Arc::as_ptr(copy) as usize);
@@ -257,7 +266,14 @@ pub(crate) fn behind(
         to.extend(there);
         from.extend(back);
     }
-    let list = last.record_behind(|list| {
+    let legal = watch && {
+        // (Must be zero: layouts a compute list may name bracketed to one
+        // it may not.)
+        let bracketed = crate::barriers::compute_barriers(&to) && crate::barriers::compute_barriers(&from);
+        crate::computegate::behind_decided(layouts_legal, bracketed, alias.is_some());
+        layouts_legal && bracketed && alias.is_none()
+    };
+    let list = last.record_behind(legal, |list| {
         // The textures are live (the runs and the work hold them).
         crate::barriers::record_textures(list, &to);
         buffers::record(list, &kept);

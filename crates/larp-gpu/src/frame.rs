@@ -177,6 +177,7 @@ pub(crate) extern "system" fn wait(
         crate::stall::start();
         crate::cpusample::start();
         crate::reflex::submit_begin();
+        crate::submitphases::origin(); // `LARP_SUBMIT_PHASES`, `LARP_HEAP_FEED_CUT`
         if !token.is_null() {
             // SAFETY: checked non-null; the title passes its token.
             unsafe { token.write(frame) };

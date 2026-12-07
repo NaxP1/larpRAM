@@ -78,6 +78,10 @@ unsafe extern "C" {
 /// measured, dropped ones parked by shape, makes moved off frame threads.
 pub(crate) mod make;
 
+/// `LARP_TEX_SPARES=report|1`: empty heaps kept as spares (a bound, given
+/// back while the card is over its target).
+mod spares;
+
 /// Host textures the allocator or the host refused (`texture` gave none),
 /// since the start: a must-be-zero of `LARP_CARD_RESERVE_MB`.
 pub(crate) static REFUSED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -116,6 +120,8 @@ fn allocator(host: &crate::host::Host) -> Option<&'static Allocator> {
             };
             match made {
                 Ok(allocator) => {
+                    // `LARP_TEX_SPARES`: the patch's switch, before the first allocation.
+                    spares::made();
                     tracing::info!(
                         "placed textures: host textures cut from D3D12 Memory Allocator's heaps of {} MB in the \
                          layer's pools, a heap made while the card's budget allows",
@@ -143,6 +149,10 @@ pub(crate) fn texture(
     state: D3D12_RESOURCE_STATES,
 ) -> Option<ID3D12Resource> {
     let allocator = allocator(host)?;
+    // `LARP_TEX_SPARES`: the card's pressure, once a frame (off: nothing).
+    if spares::mode() != 0 {
+        spares::frame(allocator.0);
+    }
     let mut texture = std::ptr::null_mut();
     let (mut bytes, mut how, mut saved) = (0u64, 0u32, 0u64);
     // `LARP_TEX_MAKE`: the make timed in its parts (`make::placed`).

@@ -16,6 +16,7 @@
 //! `present` (swap chain).
 
 mod submitzones;
+mod submitphases;
 pub mod framewaits;
 #[cfg(feature = "aftermath")]
 mod aftermath;
@@ -113,6 +114,8 @@ mod primitive;
 pub mod query;
 pub mod queue;
 mod queues;
+/// `LARP_COMPUTE_LIST_GATE`: the gate and classifier of compute-type host lists.
+mod computegate;
 pub mod reflex;
 pub mod streamline;
 pub mod vendor;
@@ -172,8 +175,7 @@ pub use host::{alt_enter, ask_fullscreen, cursor_free, on_every_report, on_failu
 pub use hostmem::title_wc_heap;
 pub use ramacct::title_default as ram_title_default;
 pub use titleviews::title_memory_view;
-pub use stall::{exit_summaries, exit_summary_from, our_wait_open};
-/// Draws run on the host so far (the moving benchmark's "world reached" test, `larp_hle::benchfly`).
+pub use stall::{exit_summaries, exit_summary_from, our_wait_open};/// Draws run on the host so far (the moving benchmark's "world reached" test, `larp_hle::benchfly`).
 pub fn draws_so_far() -> u64 {
     draw::drawn()
 }

@@ -265,15 +265,33 @@ unsafe impl Send for Staged {}
 // SAFETY: as above.
 unsafe impl Sync for Staged {}
 
-impl Drop for Staged {
+/// Deferred release of a staged slot and its host resource, dropped via
+/// `crate::host::retire` only after every GPU submission started before it
+/// has completed on the host fence. (The slot used to be given back at
+/// once: a slot made again for another view while a running submission
+/// still read the old one showed black, flickering textures.)
+struct RetiredStaged {
+    slot: u32,
+    resource: Option<ID3D12Resource>,
+}
+// SAFETY: D3D12 resources are free-threaded.
+unsafe impl Send for RetiredStaged {}
+
+impl Drop for RetiredStaged {
     fn drop(&mut self) {
         if let Some(heap) = heap() {
             heap.free.lock().unwrap_or_else(|e| e.into_inner()).push(self.slot);
         }
-        // A running submission may still read it.
-        if let Some(resource) = self.resource.take() {
-            crate::host::retire(resource);
-        }
+        drop(self.resource.take());
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        // A running GPU submission may still read this slot and resource:
+        // defer both giving the slot back and releasing the resource until
+        // the host fence passes the latest started submission.
+        crate::host::retire(RetiredStaged { slot: self.slot, resource: self.resource.take() });
     }
 }
 
@@ -443,6 +461,26 @@ enum Ended {
 // SAFETY: D3D12 resources are free-threaded.
 unsafe impl Send for Ended {}
 
+/// Deferred release of a per-frame view set's slots and resources after the
+/// GPU fence passes all in-flight submissions.
+struct RetiredSet {
+    slots: Vec<u32>,
+    resources: Vec<ID3D12Resource>,
+}
+// SAFETY: D3D12 resources are free-threaded.
+unsafe impl Send for RetiredSet {}
+
+impl Drop for RetiredSet {
+    fn drop(&mut self) {
+        if let Some(heap) = heap()
+            && !self.slots.is_empty()
+        {
+            heap.free.lock().unwrap_or_else(|e| e.into_inner()).extend(self.slots.drain(..));
+        }
+        self.resources.clear();
+    }
+}
+
 impl Drop for Ended {
     fn drop(&mut self) {
         let Ended::Set(inner) = self else { return };
@@ -455,12 +493,11 @@ impl Drop for Ended {
             for &slot in &slots {
                 heap.framed[slot as usize].store(std::ptr::null_mut(), Relaxed);
             }
-            heap.free.lock().unwrap_or_else(|e| e.into_inner()).extend(slots);
         }
         drop(framed);
-        // A running submission may still read them.
-        for resource in resources {
-            crate::host::retire(resource);
+        // A running GPU submission may still read these slots and resources.
+        if !slots.is_empty() || !resources.is_empty() {
+            crate::host::retire(RetiredSet { slots, resources });
         }
     }
 }

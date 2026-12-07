@@ -242,6 +242,8 @@ pub(crate) fn split_wait(queue: usize) {
 pub(crate) fn log(frames: f64) {
     use std::sync::atomic::Ordering::Relaxed;
     let c = SWITCH_COUNTS.each_ref().map(|c| c.swap(0, Relaxed));
+    // `LARP_COMPUTE_LIST_GATE`'s line (only with that switch set).
+    crate::computegate::log(frames);
     if !compute_queue() && !async_report() {
         return;
     }

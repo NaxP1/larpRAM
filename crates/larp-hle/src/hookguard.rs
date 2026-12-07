@@ -240,6 +240,9 @@ pub fn exit_summary() {
     crate::recguard::at_exit();
     crate::recset::at_exit();
     crate::stallfeed::at_exit();
+    crate::graphnodes::at_exit();
+    crate::joinwake::at_exit();
+    crate::rangelock::at_exit();
     larp_gpu::exit_summaries();
 }
 

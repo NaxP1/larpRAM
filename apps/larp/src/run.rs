@@ -225,6 +225,21 @@ pub fn run(
     crate::hooks::speech(&hash, image.base());
     crate::hooks::video_planes(&hash, image.base());
     crate::heap_events::heap_events(&hash, image.base());
+    // `LARP_GRAPH_NODES=report` (unset: nothing placed): which node or child
+    // job a long task-graph join waited for. Report only. Also places
+    // `LARP_JOIN_WAKE=report|1|all` (unset: nothing placed), which shares
+    // the join's entry hook (larp-hle joinwake.rs).
+    // SAFETY: the image is mapped at its base and no title code runs yet.
+    unsafe { larp_hle::graphnodes::install(&hash, image.base()) };
+    // The range allocator's slot resize under its own lock
+    // (`LARP_RANGE_LOCK=report|1`; unset: nothing placed).
+    // SAFETY: the image is mapped at its base and no title code runs yet.
+    unsafe { larp_hle::rangelock::install(&hash, image.base()) };
+    // The stuck weather (`LARP_WEATHER_FIX=report|classic`; unset: nothing
+    // placed or read). Known build only, six sites compared first, all or
+    // nothing (after the cnf-source-2026-12-06e drop / ZiZc3's VI-Patch).
+    // SAFETY: the image is mapped at its base and no title code runs yet.
+    unsafe { crate::weather::install(&hash, image.base(), image.info().size_of_image as usize) };
     // The moving benchmark (`LARP_DRIVE_BENCH=1`; unset: nothing installed or started).
     // SAFETY: the image is mapped at its base and no title code runs yet.
     unsafe { larp_hle::benchfly::install(image.base()) };
@@ -265,6 +280,7 @@ pub fn run(
         .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
     println!("title exited with {code}");
     larp_hle::hookguard::exit_summary();
+    crate::weather::exit_summary();
     Ok(())
 }
 

@@ -381,6 +381,7 @@ impl Meter {
             if self.bench.is_some() {
                 frame_log::scorer_frame_line(fps, ms, draws);
             }
+            crate::shadow::memory_line(); // Gimzzy V3: once a minute, every build
             crate::cardzones::report();
             crate::busacct::report(); // `LARP_BUS_ACCOUNT`
             crate::hoststall::report(); // `LARP_HOST_STALL`
